@@ -1,13 +1,24 @@
 # Phase 7 | Bonus B1–B9
 
-Run **bonus.m** in MATLAB with Signal Processing Toolbox, both original WAVs in Phase_0 and the Phase 3 channel CSV. It never opens the microphone. Results below use the project recordings and simulated channels. **Hardware measurements remain pending.** No real-room claims are based on the synthetic run.
+Run **bonus.m** in MATLAB with Signal Processing Toolbox, both original WAVs in Phase_0 and the Phase 3 channel CSV. It never opens the microphone. The committed tables distinguish measured laptop data from synthetic checks. The raw audio and MAT files remain local. Reproducing the recorded trial requires those files.
 
 ## Laptop demonstration
 
-1. Use the same built-in duplex sound card for speaker and microphone. Turn off OS and driver processing including echo control, AGC and noise suppression. Start at a low, comfortable speaker level. Use a quiet room with permission to record. Never close a physical feedback loop.
-2. In this folder, with Audio Toolbox installed, use `io = audioPlayerRecorder; getAudioDevices(io)` to list devices. Select a supported duplex driver at 16 kHz with 160-sample buffers. On Windows check ASIO support and buffer size beforehand. The first input and output channels must correspond to the built-in microphone and speaker.
-3. Run `demo_bonus('exact device name')`. It plays and captures a 16 s open-loop trial, estimates the channel, then runs a second open-loop trial with cancellation in 10 ms frames. Only the known stimulus goes to the speaker. Keep the room and levels fixed. The two runs include processing time between them. Archive local/ before repeating.
-4. Run `bonus` again to regenerate the comparison with simulation. Inspect local/Laptop_B2.png and CSVs. Keep local/far.wav, mic.wav and out.wav for submission. The local directory is ignored by Git. If a trial drops samples, fix device settings before repeating. If the first capture succeeded, the second trial can be repeated using `live_bonus('exact device name','live')` after archiving any live.mat.
+1. Use the built-in Realtek microphone array and speakers with processing off in a quiet room. Use a low playback level. Obtain permission before recording. No real feedback is enabled.
+2. From this folder run `demo_bonus` to start two 16-second captures. The first uses one second of silence, three seconds of white noise (peak 0.3), one second of silence and ten seconds of speech plus a one-second recording tail. The second processes the incoming microphone frames. Archive local/ first to avoid overwriting previous measurements.
+3. Run `bonus` for offline analysis of the saved captures. Local outputs include far.wav, mic.wav, out.wav and live_out.wav. DirectSound supplies samples in batches, so CPU timing alone does not certify strict real-time scheduling. Device dropout counts are unavailable. The trial used MATLAB audioplayer/audiorecorder at 16 kHz after ASIO rejected both 16 and 48 kHz.
+
+## Laptop measurements
+
+![Measured laptop response](Laptop_B2.png)
+
+[Measured channel](Laptop_B1_B4.csv) and [tap comparison](Laptop_B5.csv).
+
+* B1. The strongest correlation peak arrived at sample 7032. Removing 7000 samples (437.5 ms) leaves 32 samples of safety margin. This includes software latency and cannot be interpreted as acoustic distance.
+* B2. The strongest aligned arrival is at 2 ms. The estimated T60 is 199 ms, extrapolated from a 64 ms filter. The measured combined band is approximately 350 Hz to 7.73 kHz.
+* B3. Speech ERLE is 15.62 dB versus 37.60 dB in the synthetic test, a 21.98 dB gap. Device latency, noise, path variation and distortion can all contribute. No individual cause is isolated.
+* B4. In software only, the measured path predicts critical gain 0.2306 at 868.43 Hz. At +6 dB, the detector triggered at 7.6 s near 866.72 Hz. Final-second levels changed from -0.67 to -44.21 dB with the guard.
+* B5. At 256, 1024 and 2048 taps, measured speech ERLE was 10.32, 15.62 and 17.18 dB. Extending the model beyond 64 ms recovered a further 1.56 dB in the real room.
 
 ## B1–B5 | Synthetic validation only
 
@@ -39,6 +50,10 @@ Use two independent LS error directions scaled to the respective channel norms. 
 
 ## B9 | Streaming
 
-[Offline timing](B9_offline.csv) covers 800 frames of 160 samples. History is carried across frames and checked against full-record filtering. No frame exceeded 10 ms in this run. Timing varies by machine. Live I/O, drop counts and hardware ERLE require the demonstration above.
+[Offline timing](B9_offline.csv) covers 800 frames of 160 samples. History is carried across frames and checked against full-record filtering. No frame exceeded 10 ms in this run. Timing varies by machine. See the laptop trial below for measured hardware performance.
 
 Source: course project handout, pp. 28–29, and this team's Phase 0–6 functions.
+
+### B9 laptop trial and causal replay
+
+[Measured trial and replay](B9_replay.csv). The original live run used the fixed first-run model and achieved -3.32 dB speech ERLE. The second stream had 6935 samples of bulk delay versus 7000 in training. The updated code estimates latency at 3 s using completed frames, refines coefficients with NLMS during the next second of noise, then freezes them for speech. Causal replay reached 11.55 dB. The cold delay update took 17.50 ms, above the 10 ms budget. The warmed replay peaked at 3.75 ms. A new live test is needed to validate this revision. Timing excludes audio acquisition. The original live output remains separate from replay.

@@ -1,12 +1,11 @@
 function demo_bonus(device)
 % Opt-in hardware demo. Never route the microphone back to the loudspeaker.
+if nargin==0, device='Realtek'; end
 folder=fileparts(mfilename('fullpath'));
 out=fullfile(folder,'local');
 if isfile(fullfile(out,'capture.mat')) || isfile(fullfile(out,'live.mat'))
     error('Archive the old local folder before starting a new demonstration.');
 end
-assert(exist('audioPlayerRecorder','class')==8 || exist('audioPlayerRecorder','file')~=0, ...
-    'Audio Toolbox and a supported full duplex device are required.');
 disp('Recording one open-loop 16 s trial. Keep the room quiet.');
 live_bonus(device,'capture');
 r=load(fullfile(out,'capture.mat'));

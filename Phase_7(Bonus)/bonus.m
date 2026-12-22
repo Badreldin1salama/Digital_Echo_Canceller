@@ -24,8 +24,8 @@ if isfile(fullfile(local,'capture.mat'))
     realTest=room_test(rec.x,rec.d,fs,local,'Laptop',sim.erle);
     if isfile(fullfile(local,'live.mat'))
         live=load(fullfile(local,'live.mat'));
-        fprintf('B9 live: %d underruns, %d overruns, max processing %.3f ms\n', ...
-            sum(live.under),sum(live.over),max(live.ms));
+        fprintf('B9 live: max processing %.3f ms. DirectSound drop counts unavailable.\n',max(live.ms));
+        test_replay;
     end
 end
 extensions(ha,hb,near,fs,folder);
