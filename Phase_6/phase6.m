@@ -1,10 +1,6 @@
-clear; clc; close all;
-%% Phase 6 - Closed loop (Q45-Q49)
-if exist(fullfile(pwd,'phase6.m'),'file')
-    phase_dir = pwd;
-else
-    phase_dir = 'C:\dev\Digital_Echo_Canceller\Phase_6';   % fallback if run from elsewhere
-end
+%% Phase 6 - Closed loop (Q45-Q53)
+phase_dir = fileparts(mfilename('fullpath'));
+if isempty(phase_dir), phase_dir = pwd; end
 root_dir  = fileparts(phase_dir);
 addpath(genpath(root_dir));
 [P,hc_A,x_cal]=echo_baseline();
@@ -14,7 +10,9 @@ R_B=load(fullfile(root_dir,'Phase_2','room_B.txt'));
 hc_B=P.scale*room_grid(R_B(:,1),R_B(:,2),Fa);
 imp=[1;zeros(2*N-1,1)];
 hA=sound_system(imp,hc_A,[],0,L);  hB=sound_system(imp,hc_B,[],0,L);
-sigma_v=0.015148904692141;
+% Same white-input calibration as Q29, including the ADC noise bandwidth.
+aaGain=norm(sosfilt(P.aa,[1;zeros(16383,1)]));
+sigma_v=0.25*norm(hA)*10^(-30/20)/aaGain;
 [xA,sB,~]=echo_voices(P);
 rng(29,'twister'); [d_tr,xq_tr]=sound_system(x_cal,hc_A,[],sigma_v,P);
 hhat1=ls_channel(xq_tr,d_tr,N,0);                 % baseline estimate (2 s noise)
@@ -33,10 +31,20 @@ pc=pol(gct); [~,jj]=max(abs(pc));
 fprintf('Q47: gcrit poles %.4f | freq. response %.4f | critical pole angle %.4f rad | crossing %.4f rad\n', ...
     gct,gct_f,abs(angle(pc(jj))),w_h);
 fig=echo_figure('Q47 - toy loop poles',420); tiledlayout(1,3); cc=exp(1j*linspace(0,2*pi,400));
+growth=zeros(3,3); row=0;
 for c=[0.6 1 1.4]
+    % Impulse response of the unclipped recursion. Estimate the envelope
+    % slope after the faster modes decay, averaging over many cycles.
+    den=[1 zeros(1,Dt-1) -c*gct*ht];
+    sim=filter(1,den,[1;zeros(1599,1)]);
+    fit=polyfit((801:1600)',log(movmax(abs(sim(801:end)),15)),1);
+    row=row+1;
+    growth(row,:)=[c max(abs(roots(den))) exp(fit(1))];
     nexttile; p=pol(c*gct); plot(real(cc),imag(cc),'k:'); hold on; plot(real(p),imag(p),'x','LineWidth',1.5);
     axis equal; grid on; xlabel('Real'); ylabel('Imag'); title(sprintf('g = %.1f g_{crit}, max|p| = %.4f',c,max(abs(p))));
 end
+assert(max(abs(growth(:,2)-growth(:,3)))<0.001,'Q47 growth mismatch');
+writetable(array2table(growth,'VariableNames',{'Gain_ratio','Pole_radius','Measured_factor'}),fullfile(phase_dir,'Q47_growth.csv'));
 echo_export(fig,phase_dir,'Q47_poles');
 
 %% Q45 - room A: |H|, peak, exact gcrit, howl frequency
@@ -72,7 +80,7 @@ for o=[1 3 6]
     fprintf('Q46 growth +%d dB: measured %.2f dB/s | predicted %.2f dB/s\n',o,pf(1),o*fs/effLag);
 end
 
-% --- التعديل الجديد: قياس التردد أثناء النمو (قبل التشبّع) ---
+
 [~,d]=closed_loop(zeros(K,1),sN,hA,0,gc*10^(6/20),D,1,1,1);
 lv6=10*log10(mean(reshape(d(1:nb*D),D,nb).^2)'+1e-20); k1=find(lv6>-20,1);
 if ~isempty(k1)
@@ -87,25 +95,30 @@ end
 fig=echo_figure('Q48 - margin',460); plot(f/1e3,20*log10(abs(HA)),'k'); hold on
 Ks=6*fs; sN6=sN(1:Ks); u6=xA(1:Ks);
 
-% --- التعديل 3: مقارنة من غير canceller (قبل اللوب) ---
+
 for g=[1 10]
     [~,dd]=closed_loop(u6,sN6,hA,0,g,D,1,1,1);
     fprintf('Q48 no canceller g=%2d: last second %.1f dB\n',g,10*log10(mean(dd(end-fs+1:end).^2)+1e-20));
 end
 
-for M_N=[2 8 32]
-    rng(480+M_N,'twister'); x=randn(M_N*N,1); x=x*.25/sqrt(mean(x.^2));
-    [d,xq]=sound_system(x,hc_A,[],sigma_v,P); hh=ls_channel(xq,d,N,0);
+% Include the actual Q29 baseline in addition to the length sweep.
+for M_N=[P.M/N 2 8 32]
+    if M_N==P.M/N
+        hh=hhat1;
+    else
+        rng(480+M_N,'twister'); x=randn(M_N*N,1); x=x*.25/sqrt(mean(x.^2));
+        [d,xq]=sound_system(x,hc_A,[],sigma_v,P); hh=ls_channel(xq,d,N,0);
+    end
     E=fft(hA-[hh;zeros(numel(hA)-N,1)],Nfft); E=E(1:Nfft/2+1); plot(f/1e3,20*log10(abs(E)));
-    gcw=1/max(abs(E));   % --- التعديل 1 ---
+    gcw=1/max(abs(E)); % Conservative bound for the training sweep
     mis=20*log10(norm(hA-[hh;zeros(numel(hA)-N,1)])/norm(hA));
-    fprintf('Q48 M=%2dN: mis %.1f dB | max|E| %.4f | gcrit %.2f | gain %.1f dB\n',M_N,mis,max(abs(E)),1/max(abs(E)),20*log10(Hmax/max(abs(E))));
-    for g=[1 10 0.8*gcw 1.3*gcw]   % --- التعديل 2 ---
+    fprintf('Q48 M=%gN: mis %.1f dB | max|E| %.4f | gcrit %.2f | gain %.1f dB\n',M_N,mis,max(abs(E)),1/max(abs(E)),20*log10(Hmax/max(abs(E))));
+    for g=[1 10 0.8*gcw 1.3*gcw]
         [~,dd]=closed_loop(u6,sN6,hA,hh,g,D,1,1,1);
         fprintf('     g=%5.2f: level of last second %.1f dB\n',g,10*log10(mean(dd(end-fs+1:end).^2)+1e-20));
     end
 end
-grid on; xlabel('Frequency (kHz)'); ylabel('dB'); legend('|H|','|H-H^|, M=2N','|H-H^|, M=8N','|H-H^|, M=32N');
+grid on; xlabel('Frequency (kHz)'); ylabel('dB'); legend('|H|','Baseline residual','M=2N','M=8N','M=32N');
 echo_export(fig,phase_dir,'Q48_margin_vs_training');
 
 %% Q49 - stale estimate and room change at 4 s, g = 1
@@ -143,17 +156,22 @@ echo_export(fig,phase_dir,'Q50_notch');
 fprintf('Q50 r=1.02: pole radius %.2f, |h[399]| = %.1f (grows like r^n)\n',1.02,abs(hu(end)));
 
 %% Q51 - notches in the loop (no canceller), each at the strongest remaining mode
-nmax=8; bc=1; ac=1; Hc=HA; maxg=zeros(nmax+1,1); fn=zeros(nmax,1);
-BC=cell(nmax+1,1); AC=BC; BC{1}=1; AC{1}=1; maxg(1)=-20*log10(max(abs(Hc)));
-for k=1:nmax
-    [~,im]=max(abs(Hc)); fn(k)=f(im);
+nmax=8; bc=1; ac=1; maxg=zeros(nmax+1,1); fn=zeros(nmax,1);
+BC=cell(nmax+1,1); AC=BC; BC{1}=1; AC{1}=1;
+% Recheck phase after each added notch, including its own group delay.
+for k=1:nmax+1
+    [modesHz,modeGain]=loop_modes(hA,D,fs,bc,ac);
+    [peak,im]=max(modeGain);
+    maxg(k)=-20*log10(peak);
+    if k>nmax, break; end
+    fn(k)=modesHz(im);
     [b1,a1]=notch_filter(fn(k),0.98,fs); bc=conv(bc,b1); ac=conv(ac,a1);
-    Hc=HA.*freqz(bc,ac,f,fs); maxg(k+1)=-20*log10(max(abs(Hc))); BC{k+1}=bc; AC{k+1}=ac;
+    BC{k+1}=bc; AC{k+1}=ac;
 end
 rel=maxg-maxg(1);
 fprintf('Q51 gain vs gcrit (dB) for 0..8 notches: %s\n',mat2str(round(rel',2)));
 fprintf('Q51 notch frequencies (Hz): %s\n',mat2str(round(fn',1)));
-writetable(table((0:nmax)',rel,'VariableNames',{'Num_Notches','Gain_vs_gcrit_dB'}),fullfile(phase_dir,'Q51_notches.csv'));
+writetable(table((0:nmax)',rel,[NaN;fn],'VariableNames',{'Num_Notches','Gain_vs_gcrit_dB','Added_notch_Hz'}),fullfile(phase_dir,'Q51_notches.csv'));
 fig=echo_figure('Q51 - notches',420); plot(0:nmax,rel,'o-'); yline(2,'r--','+2 dB'); grid on;
 xlabel('Number of notches'); ylabel('Max stable gain relative to g_{crit} (dB)'); title('Q51 - loop without canceller');
 echo_export(fig,phase_dir,'Q51_notches');
@@ -167,9 +185,8 @@ else
     end
 end
 %% Q52 - detector statistics, false alarms, detection delay
-cf=fullfile(phase_dir,'voices_cache.mat');
-if isfile(cf), load(cf,'xAf','sBf','sNf');
-else, [xAf,sBf,sNf]=voices_full(P,sigma_v); save(cf,'xAf','sBf','sNf'); end
+% Recompute so changes to recordings and converter settings cannot use stale data.
+[xAf,sBf,sNf]=voices_full(P,sigma_v);
 Kv=min([numel(xAf) numel(sBf) numel(sNf)]); xAf=xAf(1:Kv); sBf=sBf(1:Kv); sNf=sNf(1:Kv); Zv=zeros(Kv,1);
 gA=gc*10^(-3/20);
 cases={'far-end only, no canceller',    xAf,sNf,0,    gA;
@@ -178,9 +195,13 @@ cases={'far-end only, no canceller',    xAf,sNf,0,    gA;
        'double talk, canceller, g=1',   xAf,circshift(sBf,90*fs),hhat1,1;
        'far-end only, canceller, g=1',  xAf,sNf,hhat1,1};
 nfa=0; secs=0;
+[~,~,nf,~,nl]=run_detector(sNf,D,fs);
+stats52=feature_summary('Noise only',nf,nl);
+howlFrac=[]; howlLevel=[];
 for q=1:size(cases,1)
     [~,~,e]=closed_loop(cases{q,2},cases{q,3},hA,cases{q,4},cases{q,5},D,1,1,1);
     [flag,~,frc,stk,rmsdB]=run_detector(e,D,fs);
+    stats52=[stats52;feature_summary(cases{q,1},frc,rmsdB)];
     na=sum(diff([0;flag])==1); nfa=nfa+na; secs=secs+numel(frc)*D/fs;
     v=sort(frc); p=v(max(1,ceil([.5 .95 .99 .999 1]*numel(v)))); tonal=frc>0.8;
     fprintf('Q52 %-32s | %4.0f s | frac 50/95/99/99.9/max: %.2f %.2f %.2f %.2f %.2f | max streak %d | loudest tonal frame %.1f dB | false alarms %d\n', ...
@@ -198,9 +219,13 @@ for ib=1:2
         uh=zeros(Kh,1); uh(1:numel(bst))=bst;
         sn=sNf(((ib-1)*6+ig-1)*Kh+(1:Kh));
         [~,~,e]=closed_loop(uh,sn,hA,0,gc*10^(dBs(ig)/20),D,1,1,1);
-        [flag,f0s,~,~,rmsdB]=run_detector(e,D,fs);
+        [flag,f0s,frac52,~,rmsdB]=run_detector(e,D,fs);
         amp=20*log10(2*abs(tn*reshape(e(1:nbh*D),D,nbh))'/D+realmin);
         jon=find((1:nbh)'>6 & amp>-50,1); jdet=find(flag,1);
+        if ~isempty(jon)
+            howlFrac=[howlFrac;frac52(jon:end)];
+            howlLevel=[howlLevel;rmsdB(jon:end)];
+        end
         unst=fmod(gmod*gc*10^(dBs(ig)/20)>1);
         if isempty(jdet), res(end+1,:)=[dBs(ig) NaN NaN NaN NaN NaN numel(unst)];
         else
@@ -209,7 +234,9 @@ for ib=1:2
         end
     end
 end
-disp(array2table(res,'VariableNames',{'excess_dB','delay_s','f_detect_Hz','level_dB','t_detect_s','at_unstable_mode','n_unstable'}));
+stats52=[stats52;feature_summary('Unstable after onset',howlFrac,howlLevel)];
+writetable(stats52,fullfile(phase_dir,'Q52_features.csv'));
+writetable(array2table(res,'VariableNames',{'excess_dB','delay_s','f_detect_Hz','level_dB','t_detect_s','at_unstable_mode','n_unstable'}),fullfile(phase_dir,'Q52_onsets.csv'));
 det=~isnan(res(:,3)); ok=res(:,6)==1; dl=res(ok & ~isnan(res(:,2)),2);
 fprintf('Q52 howl onsets: %d | detected: %d (at an unstable mode: %d) | missed: %d\n',size(res,1),sum(det),sum(ok),sum(~det));
 if ~isempty(dl), fprintf('Q52 delay min %.1f, median %.1f, max %.1f s\n',min(dl),median(dl),max(dl)); end
@@ -223,7 +250,7 @@ sc53=zeros(16*Fa,1); sc53(6*Fa+1:8*Fa)=sB(1:2*Fa);              % near-end talks
 s53=sound_system(zeros(K53,1),hc_A,sc53,sigma_v,P);
 u53=[zeros(2*fs,1); xA(1:14*fs)];                                % far-end speech from 2 s
 modes={'none','notch','loss','retrain'};
-names={'no reaction','notch at detected frequency','12 dB loss in send path','mute, retrain 1.5 s, resume'};
+names={'no reaction','notch at detected frequency','12 dB loss in send path','mute, retrain 2 s, resume'};
 R=cell(4,1); Sg=cell(4,1);
 for q=1:4
     R{q}=call_sim(u53,s53,{hA,hB},8*fs,0,1,D,@(k,st) hook53(k,st,modes{q},par));
@@ -234,6 +261,7 @@ xpre=mean(R{1}.x(25*D+1:60*D).^2);
 fprintf('Q53 ERLE before the change (2.5-6 s): %.1f dB (far-end power %.4f)\n',erle_pre,xpre);
 tb53=((1:nb53)'-.5)*D/fs;
 fig=echo_figure('Q53 - reactions',820); tiledlayout(4,1);
+metrics=zeros(4,5);
 for q=1:4
     st=R{q}; trec=Inf;
     for j=85:nb53                                                % 0.3 s windows after the change
@@ -244,13 +272,19 @@ for q=1:4
     tdet=NaN; if ~isempty(id), tdet=Sg{q}.dets(id,1)-8; end
     tfs=sum(abs(st.x)>=0.999)/fs;
     ok=(nfa==0)&&(tfs<0.5)&&(trec-8<=3);
+    metrics(q,:)=[nfa tdet tfs trec-8 ok];
     fprintf('Q53 %-28s | false alarms before 8 s: %d | detection %.1f s after change | x at full scale %.2f s | ERLE back after %.1f s | ERLE last 2 s %.1f dB | spec: %d\n', ...
         names{q},nfa,tdet,tfs,trec-8,erle_blk(st,141,160,D),ok);
     nexttile; plot(tb53,10*log10(mean(reshape(st.e(1:nb53*D),D,nb53).^2)'+1e-20),'LineWidth',1.1); hold on
     xline(8,'k:','room change'); if ~isempty(Sg{q}.dets), xline(Sg{q}.dets(:,1),'r--'); end
     grid on; ylim([-90 5]); ylabel('Level of e[n] (dB)'); title(names{q}); if q==4, xlabel('Time (s)'); end
-    audiowrite(fullfile(phase_dir,sprintf('Q53_call_%s.wav',modes{q})),0.3*st.r/max(abs(st.r)),fs);
+    audioTag=modes{q};
+    if strcmp(audioTag,'retrain'), audioTag='retrain_2s'; end
+    audiowrite(fullfile(phase_dir,sprintf('Q53_call_%s.wav',audioTag)),0.3*st.r/max(abs(st.r)),fs);
 end
+results53=array2table(metrics,'VariableNames',{'False_alarms','Detection_s','Full_scale_s','Recovery_s','Pass'});
+results53.Mode=modes';
+writetable(results53,fullfile(phase_dir,'Q53_results.csv'));
 echo_export(fig,phase_dir,'Q53_reactions');
 
 for q=1:4
@@ -270,8 +304,9 @@ function [gc,fm,lag]=critical_mode(h,D,fs)
     fm=fzero(@(fr) imag(Hl(fr)),[f(j) f(j+1)]); gc=1/real(Hl(fm));
     lag=real(sum(lagv.*h.*exp(-2i*pi*fm*lagv/fs))/Hl(fm));
 end
-function [fmodes,gm]=loop_modes(h,D,fs)
+function [fmodes,gm]=loop_modes(h,D,fs,bc,ac)
     Nf=2^19; H=fft(h(:),Nf); H=H(1:Nf/2+1); f=(0:Nf/2)'*fs/Nf;
+    if nargin==5, H=H.*freqz(bc,ac,f,fs); end
     lp=H.*exp(-2i*pi*f*D/fs);
     k=find(imag(lp(1:end-1)).*imag(lp(2:end))<0 & real(lp(1:end-1))>0);
     u=imag(lp(k))./(imag(lp(k))-imag(lp(k+1)));
@@ -281,7 +316,7 @@ function a = hook53(k,st,mode,par)
 persistent S
 if k==0, a=S; return; end
 D=par.D; fs=par.fs; N=par.N; nTr=20;                     % training = 20 blocks = 2 s
-nRt=15;                                                   % retrain = 15 blocks = 1.5 s
+nRt=numel(par.noise2)/D;  % Q53: use the complete two-second burst
 if k==1, S=struct('det',[],'nf',[],'bn',1,'an',1,'rt0',0,'done',false,'dets',zeros(0,2)); end
 a=struct();
 if k<=nTr                                                 % initial burst, send path muted
@@ -325,4 +360,10 @@ end
 
 function v=erle_blk(st,b1,b2,D)
 ix=(b1-1)*D+1:b2*D; v=10*log10(sum(st.d(ix).^2)/sum(st.e(ix).^2));
+end
+function t=feature_summary(label,frac,level)
+% Nearest-rank percentiles of the measured detector inputs.
+v=sort(frac); w=sort(level); n=numel(v); ix=max(1,ceil([.5 .95 .99]*n));
+t=table(string(label),n,v(ix(1)),v(ix(2)),v(ix(3)),w(ix(1)),w(ix(2)),w(ix(3)), ...
+    'VariableNames',{'Case','Frames','Frac50','Frac95','Frac99','Level50_dB','Level95_dB','Level99_dB'});
 end
