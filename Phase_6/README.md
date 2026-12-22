@@ -18,7 +18,7 @@ It needs the sibling phase folders and `ResearcherA.wav`, `ResearcherB.wav` in `
 | `phase6.m` | Q45–Q53: all numbers, figures and audio |
 
 Figures: `Q45_response`, `Q46_levels_vs_gcrit`, `Q47_poles`, `Q48_margin_vs_training`, `Q49_room_change`,
-`Q50_notch`, `Q51_notches` (+ `.csv`), `Q53_reactions`.
+`Q50_notch`, `Q51_notches` (+ `.csv`), `Q52_features` (+ `Q52_detection.csv`), `Q53_reactions`.
 Audio (peak 0.3): `Q53_call_none.wav` (call without guard), `Q53_call_retrain.wav` (call with the guard),
 and the two other reactions. Q44 (derivation) and Q54 (restoring the canceller without a burst) are in the report.
 
@@ -85,12 +85,12 @@ the criterion is sufficient, not necessary.
 **Q53 — 16 s call, g = 1** (training burst with muted send path 0–2 s, far-end speech, near-end talker 6–8 s, room change
 at 8 s). ERLE before the change (2.5–6 s): 16.7 dB. The howl is detected 0.6 s after the change in every case.
 
-| Reaction | x at full scale | ERLE back within 3 dB | Specification |
-|---|---|---|---|
-| none | 5.34 s | never | not met |
-| notch at detected frequency | 4.72 s | never | not met |
-| 12 dB loss in the send path | 0.01 s | never | not met |
-| mute, retrain 1.5 s, resume | 0.00 s | 2.4 s after the change | met |
+| Reaction | x at full scale | ERLE back within 3 dB | ERLE after 11 s | Specification |
+|---|---|---|---|---|
+| none | 5.34 s | never | −7.1 dB | not met |
+| notch at detected frequency | 4.72 s | never | −6.6 dB | not met |
+| 12 dB loss in the send path | 0.01 s | never | −1.2 dB | not met |
+| mute, retrain 1.5 s, resume | 0.00 s | 2.4 s after the change | 17.3 dB | met |
 
 No false alarm before the change in any case. The notch cannot remove the many modes that are unstable 7 dB above g_crit.
 The 12 dB loss restores stability but not cancellation (the estimate is still the old one). Retraining 2 s instead of 1.5 s
