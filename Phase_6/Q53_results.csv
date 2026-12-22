@@ -1,0 +1,5 @@
+False_alarms,Detection_s,Full_scale_s,Recovery_s,Pass,Mode
+0,0.6,5.34125,Inf,0,none
+0,0.6,4.7234375,Inf,0,notch
+0,0.6,0.0135,Inf,0,loss
+0,0.6,0.0015625,2.9,1,retrain

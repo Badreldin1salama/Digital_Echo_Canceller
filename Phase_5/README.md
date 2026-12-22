@@ -142,7 +142,6 @@ Data exported in [`Q42_adc_bits.csv`](Q42_adc_bits.csv).
   * At **baseline `GA`**, **`2` samples clip**, capping the noise-free curve at **`59.20 dB`** (`14` bits) and **`59.29 dB`** (`16` bits).
   * Lowering the gain to **`0.9 * GA`** eliminates one clip, raising ERLE by **`+13.10 dB`** at `14` bits (`72.30 dB`) and **`+15.68 dB`** at `16` bits (`74.97 dB`), with a clean **`6.00 dB/bit`** slope across `4–10` bits. Because **`1` sample still clips** even at `0.9 * GA`, it bends over starting at `12` bits toward a **`~75.21 dB` clipping floor** (matching `BA = 10–16` within `0.07 dB`, `3.25 dB` below the unclipped `75.55 dB` prediction at `14` bits).
 * With **`30 dB` microphone noise**, ERLE is quantisation-limited below `7` bits (`16.13 dB` at `4` bits, `26.04 dB` at `6` bits), transitions through `7–8` bits (`28.53` to `29.49 dB`), and sits at the `30 dB` ENR ceiling by `9` bits (`29.78–29.91 dB`, mean `29.83 dB`).
-* **Label note (`Q42_adc_bits.png` & `phase5.m`):** The purple-curve legend in `Q42_adc_bits.png` reads `"Noise-free (0.9 G_A, no clip)"` (and `phase5.m` lines 380 and 435 state `no ADC clipping` / `no clip`), which is stale—as recorded in `Q42_adc_bits.csv`, `0.9 * GA` still clips **`1` sample** (training peak `1.0360`, bending the curve over to `74.97 dB` at `16` bits).
 
 ![ERLE vs ADC Resolution](Q42_adc_bits.png)
 
