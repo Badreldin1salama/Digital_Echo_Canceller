@@ -241,6 +241,62 @@ det=~isnan(res(:,3)); ok=res(:,6)==1; dl=res(ok & ~isnan(res(:,2)),2);
 fprintf('Q52 howl onsets: %d | detected: %d (at an unstable mode: %d) | missed: %d\n',size(res,1),sum(det),sum(ok),sum(~det));
 if ~isempty(dl), fprintf('Q52 delay min %.1f, median %.1f, max %.1f s\n',min(dl),median(dl),max(dl)); end
 
+%% Q52 figure - feature distributions and detection delays
+writetable(array2table(res,'VariableNames', ...
+    {'excess_dB','delay_s','f_detect_Hz','level_dB','t_detect_s','at_unstable_mode','n_unstable'}), ...
+    fullfile(phase_dir,'Q52_detection.csv'));
+
+fr_sp=[]; lv_sp=[]; fr_nz=[]; lv_nz=[]; fr_hw=[]; lv_hw=[];
+for q=1:size(cases,1)
+    [~,~,e]=closed_loop(cases{q,2},cases{q,3},hA,cases{q,4},cases{q,5},D,1,1,1);
+    [~,~,frc,~,rmsdB]=run_detector(e,D,fs);
+    if q==5
+        fr_nz=frc; lv_nz=rmsdB;
+    else
+        fr_sp=[fr_sp;frc]; lv_sp=[lv_sp;rmsdB];
+    end
+end
+
+for ib=1:2
+    rg=xAf(reg(ib)*fs+(1:10*fs));
+    [~,i0]=max(movsum(rg.^2,wd));
+    bst=rg(max(1,i0-wd+1):i0);
+    for ig=1:numel(dBs)
+        uh=zeros(Kh,1); uh(1:numel(bst))=bst;
+        sn=sNf(((ib-1)*6+ig-1)*Kh+(1:Kh));
+        [~,~,e]=closed_loop(uh,sn,hA,0,gc*10^(dBs(ig)/20),D,1,1,1);
+        [~,~,frc,~,rmsdB]=run_detector(e,D,fs);
+        amp=20*log10(2*abs(tn*reshape(e(1:nbh*D),D,nbh))'/D+realmin);
+        jon=find((1:nbh)'>6 & amp>-50,1);
+        if ~isempty(jon)
+            fr_hw=[fr_hw;frc(jon:end)];
+            lv_hw=[lv_hw;rmsdB(jon:end)];
+        end
+    end
+end
+
+fig=echo_figure('Q52 - detector features',460); tiledlayout(1,3);
+nexttile; hold on; eg=0:.05:1;
+histogram(fr_nz,eg,'Normalization','probability');
+histogram(fr_sp,eg,'Normalization','probability');
+histogram(fr_hw,eg,'Normalization','probability');
+xline(0.8,'k--','threshold 0.8'); grid on;
+xlabel('frac: power within \pm31 Hz of the peak'); ylabel('Fraction of frames');
+legend('noise (residual)','speech calls','howling','Location','north'); title('Tonality');
+
+nexttile; hold on; eg=-100:2:10;
+histogram(lv_nz,eg,'Normalization','probability');
+histogram(lv_sp,eg,'Normalization','probability');
+histogram(lv_hw,eg,'Normalization','probability');
+xline(-10,'k--','-10 dB'); grid on;
+xlabel('Frame level of e[n] (dB)'); title('Level');
+
+nexttile; plot(res(1:6,1),res(1:6,2),'o-',res(7:12,1),res(7:12,2),'s-'); grid on;
+xlabel('Excess over g_{crit} (dB)'); ylabel('Detection delay (s)');
+legend('excerpt 1','excerpt 2'); title('Detection delay');
+
+echo_export(fig,phase_dir,'Q52_features');
+
 %% Q53 - 16 s call, g = 1, four reactions to a detection
 K53=16*fs; nb53=K53/D; rng(53,'twister');
 par.D=D; par.fs=fs; par.N=N;
